@@ -5,12 +5,18 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # Updates merge themselves, so give a bad release time to be noticed.
+    cooldown:
+      default-days: 7
 
   # Keep GitHub Actions updated
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
+    # Updates merge themselves, so give a bad release time to be noticed.
+    cooldown:
+      default-days: 7
     # Minor and patch bumps share one PR so they can't conflict on workflow files; major bumps get their own.
     groups:
       # The CodeQL actions must move to a new major version together.
@@ -20,6 +26,22 @@ updates:
         update-types:
           - "major"
       actions:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  # Keep the pre-commit hooks up to date
+  - package-ecosystem: "pre-commit"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    # Hooks run on contributors' machines.
+    cooldown:
+      default-days: 7
+    groups:
+      pre-commit:
         patterns:
           - "*"
         update-types:
