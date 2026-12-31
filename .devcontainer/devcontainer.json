@@ -1,12 +1,6 @@
 {
   "name": "hyxi-cloud-api",
-  "image": "mcr.microsoft.com/devcontainers/base:bookworm",
-
-  "features": {
-    "ghcr.io/devcontainers/features/python:1": {
-      "version": "3.14"
-    }
-  },
+  "image": "mcr.microsoft.com/devcontainers/python:3.14-bookworm",
 
   "mounts": [
     "source=hyxi-cloud-api-venv,target=${containerWorkspaceFolder}/.venv,type=volume"

@@ -13,7 +13,7 @@ container -- it talks to `open.hyxicloud.com` directly.
 
 ## How the pieces fit together
 
-- **`devcontainer.json`**: a plain `image` + Python feature devcontainer (no
+- **`devcontainer.json`**: a plain prebuilt Python `image` devcontainer (no
   `dockerComposeFile` -- nothing else to merge in). `.venv` is shadowed by
   its own named volume rather than sharing the repo's bind mount: `uv sync`
   running in this (Linux) container would otherwise silently overwrite a
