@@ -15,7 +15,7 @@ from .api import (
 # Module-level alias so callers can do: from hyxi_cloud_api import VPP_ACTIVE_MODES
 VPP_ACTIVE_MODES: frozenset[str] = HyxiApiClient.VPP_ACTIVE_MODES
 
-__version__ = "1.4.9"
+__version__ = "1.5.6"
 __all__ = [
     "VPP_ACTIVE_MODES",
     "AuthorizationType",

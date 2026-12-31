@@ -113,3 +113,55 @@ jobs:
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           attestations: true
+
+  bump-version:
+    name: Commit the Released Version
+    needs: [publish]
+    # main carries stable version numbers only.
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # To push the version bump branch
+      pull-requests: write # To open the pull request
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+            release-assets.githubusercontent.com:443
+            results-receiver.actions.githubusercontent.com:443
+
+      - name: 📥 Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+
+      - name: 📝 Set __version__
+        # Uses the highest stable release, not the one that triggered the run,
+        # so a release for an older line cannot lower the version.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName' |
+            sed -n 's/^v\([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p' | sort -V | tail -n 1)"
+          [[ -n "$VERSION" ]]
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          sed -i "s/^__version__ = .*/__version__ = \"$VERSION\"/" src/hyxi_cloud_api/__init__.py
+
+      - name: 🔀 Create Pull Request
+        # Does nothing when the file is unchanged.
+        uses: peter-evans/create-pull-request@e5b5aa8e18f676760a46ca8f5678522165749f77 # v8.1.5
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          commit-message: "chore(release): bump version to ${{ env.VERSION }}"
+          title: "chore(release): bump version to ${{ env.VERSION }}"
+          # One branch, so there is only ever one open bump pull request.
+          branch: chore/bump-version
+          delete-branch: true
+          base: main
+          add-paths: src/hyxi_cloud_api/__init__.py
+          body: |
+            Sets `__version__` to the latest stable release, so that source checkouts report it.
