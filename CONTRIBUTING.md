@@ -84,6 +84,8 @@ OIDC token with a 5xx from GitHub, re-run the failed job: it's a transient
 GitHub error, not a workflow problem. A new version can take a few minutes
 to appear in PyPI's package index after the release is published.
 
+After a stable release is published to PyPI, the `bump-version` job opens a pull request that sets `__version__` on `main` to that version. Merge it so that source checkouts report the latest release. If its checks don't start by themselves, approve the workflow runs on the pull request, or close and reopen it.
+
 ## ⚖️ License
 
 By contributing, you agree that your contributions will be licensed under
