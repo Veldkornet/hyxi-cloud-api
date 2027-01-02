@@ -16,49 +16,19 @@ http:
           }
         }
       }
-  auth:
-    type: bearer
-    token: "{{token}}"
 
 runtime:
   scripts:
-    - type: before-request
+    - type: after-response
       code: |-
-        const crypto = require('crypto-js');
+        const traceId = String(res.getBody()?.data?.[0]?.traceId || "").trim();
 
-        const getVar = (name) => bru.getEnvVar(name) || bru.getVar(name);
-        const accessKey = getVar("access_key");
-        const secretKey = getVar("secret_key");
-        const token = getVar("token");
-
-        if (!token) {
-            throw new Error("No token found! Run the 'Get Token' request first.");
+        if (traceId && traceId !== "SKIPPED") {
+            bru.setVar("active_trace_id", traceId);
+            console.log("Saved active_trace_id: " + traceId);
+        } else {
+            console.log("HYXI did not forward the command (traceId: " + traceId + ").");
         }
-
-        const path = "/api/device/v2/control";
-        const method = "POST";
-        const timestamp = Date.now().toString();
-        const nonce = timestamp.toString(16).slice(-8);
-
-        // For non-token requests, content hash is the hash of an empty string
-        const hexContentHash = crypto.SHA512("").toString(crypto.enc.Hex);
-
-        // IMPORTANT: Per your Python code, for data calls,
-        // the token is injected into the signString calculation
-        const stringToSign = `${path}\n${method}\n${hexContentHash}\n`;
-        const signString = `${accessKey}${token}${timestamp}${nonce}${stringToSign}`;
-
-        const hmac = crypto.HmacSHA512(signString, secretKey);
-        const signature = crypto.enc.Base64.stringify(hmac);
-
-        // Set Headers
-        req.setHeader("accessKey", accessKey);
-        req.setHeader("timestamp", timestamp);
-        req.setHeader("nonce", nonce);
-        req.setHeader("sign", signature);
-        req.setHeader("Authorization", token);
-
-        console.log(`Sending control command to device: ${getVar("device_sn_EMS")}`);
 
 settings:
   encodeUrl: true

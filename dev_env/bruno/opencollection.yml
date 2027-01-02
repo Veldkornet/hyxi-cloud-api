@@ -15,9 +15,53 @@ config:
       bypassProxy: ""
 
 request:
-  auth:
-    type: bearer
-    token: "{{token}}"
+  scripts:
+    - type: before-request
+      code: |-
+        const crypto = require('crypto-js');
+
+        // Signs every request as HyxiApiClient._generate_headers does. The token
+        // request signs its grantType and sends no token; every other request signs
+        // the token and an empty body.
+        const getVar = (name) => (bru.getVar(name) || bru.getEnvVar(name) || "").trim();
+        const accessKey = getVar("access_key");
+        const secretKey = getVar("secret_key");
+        if (!accessKey || !secretKey) {
+          throw new Error("access_key or secret_key is missing from the environment");
+        }
+
+        const url = req.getUrl();
+        const path = url.slice(url.indexOf("/api/")).split("?")[0];
+        const isTokenRequest = path === "/api/authorization/v1/token";
+
+        const token = isTokenRequest ? "" : getVar("token");
+        if (!isTokenRequest && !token) {
+          throw new Error("No token found. Run the 'Get Token' request first.");
+        }
+
+        const timestamp = Date.now().toString();
+        const nonce = crypto.lib.WordArray.random(4).toString(crypto.enc.Hex);
+        const contentHash = crypto
+          .SHA512(isTokenRequest ? "grantType:1" : "")
+          .toString(crypto.enc.Hex);
+        const stringToSign = `${path}\n${req.getMethod().toUpperCase()}\n${contentHash}\n`;
+        const signature = crypto.enc.Base64.stringify(
+          crypto.HmacSHA512(
+            `${accessKey}${token}${timestamp}${nonce}${stringToSign}`,
+            secretKey,
+          ),
+        );
+
+        req.setHeader("accessKey", accessKey);
+        req.setHeader("timestamp", timestamp);
+        req.setHeader("nonce", nonce);
+        req.setHeader("sign", signature);
+        req.setHeader("Content-Type", "application/json");
+        if (isTokenRequest) {
+          req.setHeader("sign-headers", "grantType");
+        } else {
+          req.setHeader("Authorization", token);
+        }
 bundled: false
 extensions:
   bruno:

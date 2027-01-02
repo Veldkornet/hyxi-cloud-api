@@ -1,0 +1,20 @@
+info:
+  name: Query Control Result
+  type: http
+  seq: 20
+
+http:
+  method: POST
+  url: "{{base_url}}/api/device/v1/obtain"
+  body:
+    type: json
+    data: |-
+      {
+        "traceId": "{{active_trace_id}}"
+      }
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
