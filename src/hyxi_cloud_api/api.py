@@ -22,6 +22,7 @@ import time
 import warnings
 from collections import defaultdict
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from enum import IntEnum
 from typing import Any
@@ -59,6 +60,24 @@ class HyxiAuthError(Exception):
     cached data cannot fix bad credentials, so this must not be caught by
     handlers meant for transient connection errors.
     """
+
+
+# Failures where no answer came back from HYXI.
+_UNREACHABLE_ERRORS = (aiohttp.ClientConnectionError, TimeoutError)
+
+
+@dataclass
+class _Reach:
+    """Whether any request of one poll got an answer from HYXI."""
+
+    answered: bool = False
+    # Failed fetches nothing answered, logged once the poll knows whether
+    # anything else did.
+    unanswered: list[tuple[str, str, str, Exception]] = field(default_factory=list)
+
+
+# The poll the current task's requests belong to, None outside a poll.
+_poll_reach: ContextVar[_Reach | None] = ContextVar("_poll_reach", default=None)
 
 
 @dataclass(frozen=True)
@@ -1788,7 +1807,14 @@ class HyxiApiClient:  # pylint: disable=too-many-instance-attributes,too-many-pu
 
         The cause is the exception type or the rejection code. msg takes two
         arguments: the masked subject_id (SN or plant ID) and detail.
+
+        Within a poll, a fetch nothing answered is held back until the poll
+        ends.
         """
+        reach = _poll_reach.get()
+        if reach and error and isinstance(detail, _UNREACHABLE_ERRORS):
+            reach.unanswered.append((kind, subject_id, msg, detail))
+            return
         if error:
             cause = f"error:{type(detail).__name__}"
         else:
@@ -1799,7 +1825,7 @@ class HyxiApiClient:  # pylint: disable=too-many-instance-attributes,too-many-pu
             return
         self._failing_fetches[key] = cause
         if error:
-            _LOGGER.error(msg, _mask_id(subject_id), detail, exc_info=True)
+            _LOGGER.error(msg, _mask_id(subject_id), detail, exc_info=detail)
         else:
             _LOGGER.warning(msg, _mask_id(subject_id), detail)
 
@@ -1902,6 +1928,8 @@ class HyxiApiClient:  # pylint: disable=too-many-instance-attributes,too-many-pu
             )
             signed_token = headers.get("Authorization")
             async with request_func(url, headers=headers, **kwargs) as response:
+                if reach := _poll_reach.get():
+                    reach.answered = True
                 status = response.status
 
                 if is_token_request and status in (401, 403):
@@ -2051,10 +2079,10 @@ class HyxiApiClient:  # pylint: disable=too-many-instance-attributes,too-many-pu
             # Only transport-layer errors are relabeled here -- anything else
             # (e.g. a parsing bug) is a real bug and should surface as one,
             # not get silently reported as "the network is flaky" forever.
-            _LOGGER.exception(
-                "HYXI Token Request Failed (network/connection error): %s", e
-            )
-            raise TokenNetworkError("network or connection error") from e
+            _LOGGER.debug("HYXI Token Request Failed (network/connection error): %s", e)
+            raise TokenNetworkError(
+                f"network or connection error ({type(e).__name__}: {e})"
+            ) from e
 
         if status in (401, 403):
             _LOGGER.error("HYXI API: Token request unauthorized (401/403)")
@@ -2863,10 +2891,32 @@ class HyxiApiClient:  # pylint: disable=too-many-instance-attributes,too-many-pu
             HyxiAuthError: the access/secret key was rejected.
             aiohttp.ClientError, TimeoutError: no token could be obtained, or
                 the token was rejected again after re-authenticating.
+            aiohttp.ClientConnectionError: no request in the poll got an
+                answer from HYXI.
         """
-        return await self._with_token_retry(
-            lambda: self._poll_inventory(allow_back_discovery=False), "polling"
-        )
+        return await self._with_token_retry(self._poll_reachable, "polling")
+
+    async def _poll_reachable(self) -> dict:
+        """One poll of the inventory, raising when HYXI answered none of it."""
+        reach = _Reach()
+        token = _poll_reach.set(reach)
+        try:
+            results = await self._poll_inventory(allow_back_discovery=False)
+        finally:
+            _poll_reach.reset(token)
+        unanswered = reach.unanswered
+        if unanswered and not reach.answered:
+            for _, subject_id, msg, detail in unanswered:
+                _LOGGER.debug(msg, _mask_id(subject_id), detail)
+            cause = unanswered[-1][3]
+            # The raised error is kept by callers; don't keep every failure too.
+            unanswered.clear()
+            raise aiohttp.ClientConnectionError(
+                "HYXI Cloud could not be reached: no request got an answer"
+            ) from cause
+        for kind, subject_id, msg, detail in unanswered:
+            self._log_fetch_failure(kind, subject_id, msg, detail, error=True)
+        return results
 
     async def _with_token_retry[T](
         self,
