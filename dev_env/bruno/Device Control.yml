@@ -27,6 +27,7 @@ runtime:
             bru.setVar("active_trace_id", traceId);
             console.log("Saved active_trace_id: " + traceId);
         } else {
+            bru.deleteVar("active_trace_id");
             console.log("HYXI did not forward the command (traceId: " + traceId + ").");
         }
 
