@@ -50,6 +50,7 @@ async def test_ensure_token_exception_handling(caplog, monkeypatch):
     # reassignment can't leak into tests that run afterward.
     monkeypatch.setattr(api_mod, "_LOGGER", logging.getLogger("hyxi_cloud_api.api"))
 
+    caplog.set_level(logging.DEBUG)
     error = mock_aiohttp.ClientError("Connection reset")
     api._request = AsyncMock(side_effect=error)
 
@@ -61,6 +62,8 @@ async def test_ensure_token_exception_handling(caplog, monkeypatch):
         "HYXI Token Request Failed (network/connection error): Connection reset"
         in caplog.text
     )
+    # The caller gets the exception, so nothing louder is logged for it.
+    assert all(record.levelno == logging.DEBUG for record in caplog.records)
 
 
 @pytest.mark.asyncio
